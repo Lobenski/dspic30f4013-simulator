@@ -94,6 +94,8 @@ main{flex:1;display:grid;grid-template-columns:minmax(380px,44%) 1fr;min-height:
   radial-gradient(circle at 1px 1px, #1a2029 1px, transparent 0) 0 0/22px 22px, #0c0f14;
   cursor:grab}
 #viewport.panning{cursor:grabbing}
+#canvas .card,#canvas .part{cursor:default}
+#viewport.panning .card,#viewport.panning .part{cursor:grabbing}
 body.panning,body.panning *{user-select:none !important}
 #canvas{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
 .card{position:absolute;background:var(--panel);border:1px solid var(--line);
@@ -511,6 +513,46 @@ td.flagpulse{color:#f0c674;font-weight:700}
 .swb.on{background:#e8eef4;color:#10281a;border-color:#fff;font-weight:700}
 .swb:hover{border-color:#fff}
 .swbad{color:#ffb4a2;font-weight:700}
+
+/* touch panel na GLCD-u */
+#glcd.touch{cursor:crosshair;touch-action:none}
+.tprow{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:5px}
+.tprow .mk{font:8px var(--mono);color:#cfe8d8}
+.tpinfo{font:8.5px var(--mono);color:#a8ccb6;line-height:1.45;margin-top:3px;overflow-wrap:anywhere}
+.tpinfo b{color:#eaf5ee}
+.tpcal{font:8px var(--mono);color:#cfe8d8;margin-top:3px}
+.tpcal summary{cursor:pointer;color:#9fd0b4}
+.tpcal input{width:46px;font:8px var(--mono);padding:1px 3px;margin:2px 4px 0 2px}
+
+/* cuvanje stanja */
+.statectl{display:flex;align-items:center;gap:5px}
+.statectl button{padding:4px 9px}
+
+/* novosti sa GitHub-a */
+#btnUpdates{position:relative}
+#updot{position:absolute;top:-3px;right:-3px;width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 2px var(--bg)}
+#updpanel{position:fixed;top:52px;right:14px;width:min(440px,calc(100vw - 28px));max-height:calc(100vh - 80px);
+  display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:10px;
+  box-shadow:0 14px 36px rgba(0,0,0,.6);z-index:5000;cursor:default}
+#updpanel[hidden]{display:none}
+#updpanel .uphead{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line);font-weight:700;font-size:13px}
+#updpanel .uphead .spacer{flex:1}
+#updpanel .uphead button{padding:3px 9px}
+#updbody{padding:10px 12px;overflow:auto;font-size:12px;line-height:1.5}
+#updbody .updim{color:var(--dim)}
+#updbody .upnew{color:var(--ok);margin-top:4px}
+#updbody .upok{color:var(--dim);margin-top:4px}
+#updbody .upwarn{color:var(--warn);margin-top:4px}
+#updbody a{color:var(--acc)}
+.uplog{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+.uplog .uph1,.uplog .uph2{font-weight:700;color:var(--txt);margin:8px 0 3px}
+.uplog .uph3{font-weight:700;color:var(--dim);margin:6px 0 2px}
+.uplog ul{margin:2px 0 6px;padding-left:18px}
+.uplog p{margin:3px 0}
+.uplog code{font:11px var(--mono);background:var(--panel2);padding:0 3px;border-radius:3px}
+#updpanel .upfoot{padding:7px 12px;border-top:1px solid var(--line);font-size:11px;color:var(--dim)}
+#updpanel .upfoot a{color:var(--acc)}
+#saveflag{font:11px var(--mono);color:var(--dim);min-width:60px}
 .swok{color:#8fe3b0}
 
 </style>
@@ -540,6 +582,22 @@ td.flagpulse{color:#f0c674;font-weight:700}
       <button id="zoomIn" title="uvecaj">+</button>
       <button id="btnLayout" title="vrati prozore na pocetne polozaje">Reset prozora</button>
     </span>
+    <span class="statectl">
+      <button id="btnExport" title="sacuvaj cijelo stanje (prozori, komponente, zice, prekidaci, kod) u JSON fajl">Izvoz</button>
+      <button id="btnImport" title="ucitaj stanje iz JSON fajla">Uvoz</button>
+      <button id="btnFresh" title="obrisi sacuvano stanje i vrati simulator na pocetak">Pocetno stanje</button>
+      <input type="file" id="importFile" accept=".json,application/json" hidden>
+      <span id="saveflag" title="stanje se samo cuva u pregledacu"></span>
+    </span>
+    <button id="btnUpdates" title="novosti i izmjene sa GitHub-a">Novosti<span id="updot" hidden></span></button>
+    <div id="updpanel" hidden>
+      <div class="uphead">Novosti i izmjene<span class="spacer"></span>
+        <button id="updcheck" title="pitaj GitHub odmah">Provjeri sada</button>
+        <button id="updclose" title="zatvori (Esc)">×</button>
+      </div>
+      <div id="updbody"></div>
+      <div class="upfoot">Izvor: <a id="updrepo" target="_blank" rel="noopener"></a> · CHANGELOG.md i zadnji commit</div>
+    </div>
     <div class="spacer"></div>
     <span class="stat">vrijeme <span id="simtime"><b>0 ms</b></span></span>
     <span class="stat">ciklusa <span id="cycles"><b>0</b></span></span>
@@ -1464,6 +1522,24 @@ const PORT_PINS = {
   F: [0,1,2,3,4,5,6]                         // RF0-RF6
 };
 
+/* Brza polja: advance() se poziva poslije svake naredbe programa, pa trazenje
+   bitova po imenu (BITFIELDS[reg][polje]) tu odnosi veliki dio vremena.
+   Pozicije se uzimaju iz iste tabele BITFIELDS, samo jednom. */
+const FAST = (() => {
+  const f = (reg, name) => { const d = (BITFIELDS[reg] || {})[name]; return d ? [d[0], (1 << d[1]) - 1] : null; };
+  const bit = (reg, name) => { const d = f(reg, name); return d ? (1 << d[0]) : 0; };
+  return {
+    timers: [1, 2, 3, 4, 5].map(n => ({
+      n, key: '_psAcc' + n, tcon: 'T' + n + 'CON', tmr: 'TMR' + n, pr: 'PR' + n,
+      ifs: 'IFS' + (n <= 3 ? '0' : '1'), iff: 'T' + n + 'IF',
+      ton: bit('T' + n + 'CON', 'TON'), tcs: bit('T' + n + 'CON', 'TCS'), ckps: f('T' + n + 'CON', 'TCKPS'),
+    })),
+    PS: [1, 8, 64, 256],
+    URXDA: bit('U1STA', 'URXDA'), TRMT: bit('U1STA', 'TRMT'), UARTEN: bit('U1MODE', 'UARTEN'),
+    U1RXIF: bit('IFS0', 'U1RXIF'), ADON: bit('ADCON1', 'ADON'),
+  };
+})();
+
 class Device {
   constructor() { this.reset(); }
 
@@ -1695,9 +1771,9 @@ class Device {
     this.rxDeliver();
   }
   rxDeliver() {
+    if (!this.rxQueue.length) return;                 // najcesci slucaj: nista ne stize
     if (!this.getBit('U1MODE', 'UARTEN')) return;
     if (this.getBit('U1STA', 'URXDA')) return;        // bafer jos pun
-    if (!this.rxQueue.length) return;
     if (this.cycles < (this.rxNextAt || 0)) return;   // znak jos putuje
     this.regs.U1RXREG = this.rxQueue.shift();
     this.setBit('U1STA', 'URXDA', 1);
@@ -1730,9 +1806,19 @@ class Device {
     for (let i = 0; i < 16; i++) if ((this.regs.ADCSSL >> i) & 1) list.push(i);
     return list;
   }
+  /* Jedan korak simulacije moze trajati i 0.5 ms, a konverzija ~0.15 ms.
+     Zato se ovdje urade sve konverzije koje su pale u taj korak, inace
+     bi AD kasnio za stanjem na pinovima (npr. kod touch panela, gdje se
+     DRIVEA/DRIVEB mijenjaju svakih par ms). */
   adcStep() {
-    if (!this.getBit('ADCON1', 'ADON')) return;
-    if (this.cycles < this.adcNextAt) return;
+    for (let n = 0; n < 32; n++) {
+      if (!((this.regs.ADCON1 || 0) & FAST.ADON)) return;
+      if (this.cycles < this.adcNextAt) return;
+      this.adcConvertOne();
+    }
+    if (this.adcNextAt < this.cycles) this.adcNextAt = this.cycles + this.adcConvCycles();
+  }
+  adcConvertOne() {
 
     const cscna = this.getBit('ADCON2', 'CSCNA');
     let ch;
@@ -1750,6 +1836,9 @@ class Device {
     let volt = (ch <= 12) ? this.anVolt[ch] : 0;
     // ako je pin konfigurisan kao digitalni, ADC vidi AVSS
     if (ch <= 12 && !this.isAnalog('B', ch)) volt = 0;
+    // touch panel (ako je ukljucen SW11) vodi linije RB8 i RB9
+    const tv = this.touchVolt(ch);
+    if (tv !== null && this.isAnalog('B', ch)) volt = tv;
     let raw = Math.round((volt / vref) * 4095);
     raw = Math.max(0, Math.min(4095, raw));
 
@@ -1776,7 +1865,7 @@ class Device {
       if (bufm) this.setBit('ADCON2', 'BUFS', this.getBit('ADCON2', 'BUFS') ? 0 : 1);
     }
 
-    this.adcNextAt = this.cycles + this.adcConvCycles();
+    this.adcNextAt += this.adcConvCycles();
   }
 
   /* ---------- tajmeri ---------- */
@@ -1785,19 +1874,21 @@ class Device {
     return [1, 8, 64, 256][sel];
   }
   timerStep(elapsed) {
-    for (const n of [1, 2, 3, 4, 5]) {
-      const tcon = 'T' + n + 'CON';
-      if (!this.getBit(tcon, 'TON')) continue;
-      if (this.getBit(tcon, 'TCS')) continue;   // spoljasnji takt - ne simuliramo
+    const regs = this.regs;
+    for (let i = 0; i < 5; i++) {
+      const T = FAST.timers[i];
+      const con = regs[T.tcon] || 0;
+      if (!(con & T.ton)) continue;
+      if (con & T.tcs) continue;   // spoljasnji takt - ne simuliramo
 
-      const ps = this.prescaler(tcon);
-      const key = '_psAcc' + n;
-      this[key] = (this[key] || 0) + elapsed;
-      const ticks = Math.floor(this[key] / ps);
-      if (ticks <= 0) continue;
-      this[key] -= ticks * ps;
+      const ps = T.ckps ? FAST.PS[(con >> T.ckps[0]) & T.ckps[1]] : 1;
+      const key = T.key;
+      const acc = (this[key] || 0) + elapsed;
+      const ticks = Math.floor(acc / ps);
+      if (ticks <= 0) { this[key] = acc; continue; }
+      this[key] = acc - ticks * ps;
 
-      const tmr = 'TMR' + n, pr = 'PR' + n;
+      const tmr = T.tmr, pr = T.pr;
       let v = this.regs[tmr] + ticks;
       const period = (this.regs[pr] || 0xFFFF);
       // tajmer broji 0..PRx pa se resetuje -> perioda je PRx+1 taktova
@@ -1805,7 +1896,7 @@ class Device {
       if (span <= 1) { this.regs[tmr] = 0; continue; }
       while (v >= span) {
         v -= span;
-        this.setBit('IFS' + (n <= 3 ? '0' : '1'), 'T' + n + 'IF', 1);
+        this.setBit(T.ifs, T.iff, 1);
       }
       this.regs[tmr] = v & 0xFFFF;
     }
@@ -1901,6 +1992,47 @@ class Device {
     g.prevE = E;
   }
 
+  /* ---------- rezistivni touch panel na GLCD-u ----------
+     EasyPIC v7 for dsPIC30 (uputstvo MikroElektronike): kontroler touch
+     panela se ukljucuje prekidacima SW11.5-SW11.8, DRIVEA i DRIVEB idu na
+     RC13 i RC14 (digitalni izlazi), a linije za citanje na RB8 i RB9.
+     Kombinacije su kao u funkciji citajTouch() i u primjerima mikroE:
+       DRIVEA=1, DRIVEB=0  -> X sloj pod naponom, X se cita na AN8
+       DRIVEA=0, DRIVEB=1  -> Y sloj pod naponom, Y se cita na AN9
+       DRIVEA=0, DRIVEB=0  -> provjera dodira: AN9 visok samo dok traje dodir
+     Bez dodira linije za citanje su na ~0 V (ispod TOUCH_PRAG).
+     PRETPOSTAVKE (nije potvrdjeno na ploci): da je X na AN8 a Y na AN9
+     (uputstvo samo sebi protivrjeci), da DRIVEA ide na RC13, i ponasanje
+     kad su oba drajvera na 0.
+     this.touch postavlja korisnicki interfejs:
+       { enabled, down, px 0..127, py 0..63, invY, cal:{xmin,xmax,ymin,ymax} } */
+  touchDrive() {
+    const lvl = (bit) => (this.isOutput('C', bit) ? (this.regs.LATC >> bit) & 1 : null);
+    return { a: lvl(13), b: lvl(14) };
+  }
+  touchRaw(axis) {
+    const t = this.touch, c = (t && t.cal) || {};
+    if (axis === 'x') {
+      const f = ((t.px | 0) + 0.5) / 128;
+      return Math.round(c.xmin + f * (c.xmax - c.xmin));
+    }
+    const py = t.invY ? 63 - (t.py | 0) : (t.py | 0);
+    const f = (py + 0.5) / 64;
+    return Math.round(c.ymin + f * (c.ymax - c.ymin));
+  }
+  touchVolt(ch) {
+    const t = this.touch;
+    if (!t || !t.enabled || (ch !== 8 && ch !== 9)) return null;
+    const { a, b } = this.touchDrive();
+    if (a === null || b === null) return 0;          // drajveri ne vode panel
+    if (!t.down) return 0;                           // nema dodira
+    const toV = raw => Math.max(0, Math.min(4095, raw)) / 4095 * 5;
+    if (a === 1 && b === 0) return ch === 8 ? toV(this.touchRaw('x')) : 0;
+    if (a === 0 && b === 1) return ch === 9 ? toV(this.touchRaw('y')) : 0;
+    if (a === 0 && b === 0) return ch === 9 ? 4.5 : 0;
+    return 0;                                        // oba drajvera na 1
+  }
+
   /* ---------- osciloskop ---------- */
   scopeWatch(ch, pinKey) {
     if (this.scope.pin[ch] === pinKey) return;
@@ -1975,10 +2107,13 @@ class Device {
     // Fleg prijema prati STANJE bafera, kao na hardveru: dok god u njemu
     // ima neprocitan bajt, prekid se trazi ponovo. Zato rutina koja zaboravi
     // da procita U1RXREG upada u beskonacnu petlju prekida — bas kao uzivo.
-    if (this.getBit('U1STA', 'URXDA')) this.setBit('IFS0', 'U1RXIF', 1);
+    if ((this.regs.U1STA || 0) & FAST.URXDA) {
+      if ((this.regs.IFS0 || 0) & FAST.U1RXIF) this.ifPulse.U1RXIF = this.timeSec;   // isto kao setBit, bez trazenja po imenu
+      else this.setBit('IFS0', 'U1RXIF', 1);
+    }
     this.glcdStep();
     this.scopeStep();
-    if (this.cycles >= this.txShiftBusyUntil) this.setBit('U1STA', 'TRMT', 1);
+    if (this.cycles >= this.txShiftBusyUntil && !((this.regs.U1STA || 0) & FAST.TRMT)) this.setBit('U1STA', 'TRMT', 1);
   }
 }
 
@@ -3057,7 +3192,7 @@ function buildBoard() {
   glcdBlk.appendChild(cv);
   glcdCtx = null; glcdImg = null;
   if (App.sim && App.sim.dev && App.sim.dev.glcd) App.sim.dev.glcd.dirty = true;
-  glcdBlk.appendChild(silk('TOUCH PANEL · BACKLIGHT'));
+  buildTouchUI(glcdBlk, cv);
   left.appendChild(glcdBlk);
 
   main.appendChild(left);
@@ -3247,30 +3382,30 @@ function drawBoard() {
       const led = $(`led-${p}${bit}`); if (!led) continue;
       const isOut = d.isOutput(p, bit);
       const lit = App.board.ledEnable[p] && isOut && ((d.regs['LAT' + p] >> bit) & 1);
-      led.className = 'bled' + (lit ? ' on' : '') + (App.board.ledEnable[p] ? '' : ' dim');
+      setIf(led, 'className', 'bled' + (lit ? ' on' : '') + (App.board.ledEnable[p] ? '' : ' dim'));
 
       const btn = $(`btn-${p}${bit}`);
       const pressed = !!App.board.pressed[p + bit];
       const pv = pressValue(p);
       const shorted = pressed && isOut && pv !== null && (((d.regs['LAT' + p] >> bit) & 1) !== pv);
-      btn.className = 'bbtn' + (shorted ? ' danger' : (pressed ? ' down' : ''));
+      setIf(btn, 'className', 'bbtn' + (shorted ? ' danger' : (pressed ? ' down' : '')));
 
       const dir = $(`dir-${p}${bit}`);
       const analog = d.isAnalog(p, bit) && !isOut;
       const floating = !isOut && !analog && (d.extDrive[p + bit] === null || d.extDrive[p + bit] === undefined);
-      dir.textContent = isOut ? 'OUT' : (analog ? 'AN' : (floating ? 'FLT' : 'IN'));
-      dir.className = 'pindir ' + (isOut ? 'out' : analog ? 'an' : (floating ? 'flt' : 'in'));
-      dir.title = floating
+      setIf(dir, 'textContent', isOut ? 'OUT' : (analog ? 'AN' : (floating ? 'FLT' : 'IN')));
+      setIf(dir, 'className', 'pindir ' + (isOut ? 'out' : analog ? 'an' : (floating ? 'flt' : 'in')));
+      setIf(dir, 'title', floating
         ? `R${p}${bit} je ulaz koji nista ne vodi — DIP prekidac je u srednjem polozaju`
-        : '';
+        : '');
 
       const dip = $(`dip-${p}${bit}`);
       if (dip) {
         const st = (App.board.pull[p] && App.board.pull[p][bit]) || 'mid';
-        dip.className = 'dip3 ' + st;
-        dip.title = st === 'up' ? `4K7 pull-up na R${p}${bit}`
+        setIf(dip, 'className', 'dip3 ' + st);
+        setIf(dip, 'title', st === 'up' ? `4K7 pull-up na R${p}${bit}`
                   : st === 'down' ? `4K7 pull-down na R${p}${bit}`
-                  : `R${p}${bit}: oba otpornika iskljucena (srednji polozaj)`;
+                  : `R${p}${bit}: oba otpornika iskljucena (srednji polozaj)`);
       }
     }
   }
@@ -3283,8 +3418,8 @@ function drawBoard() {
     const pv = $('potv-' + i);
     if (pv) {
       const digital = !d.isAnalog('B', an);
-      pv.textContent = digital ? 'digitalni pin' : `${v.toFixed(2)} V · ${Math.round(v / 5 * 4095)}`;
-      pv.className = 'potv' + (digital ? ' off' : '');
+      setIf(pv, 'textContent', digital ? 'digitalni pin' : `${v.toFixed(2)} V · ${Math.round(v / 5 * 4095)}`);
+      setIf(pv, 'className', 'potv' + (digital ? ' off' : ''));
     }
     const r = $('potr-' + i);
     if (r && document.activeElement !== r) r.value = Math.round(v * 100);
@@ -3292,8 +3427,8 @@ function drawBoard() {
 
   const ov = $('oscval');
   if (ov) {
-    ov.textContent = (d.fosc / 1e6).toFixed(2).replace(/\.?0+$/, '') + ' MHz';
-    $('oscsub').textContent = `PLL${d.pll} → Fcy ${(d.fcy / 1e6).toFixed(2).replace(/\.?0+$/, '')} MIPS`;
+    setIf(ov, 'textContent', (d.fosc / 1e6).toFixed(2).replace(/\.?0+$/, '') + ' MHz');
+    setIf($('oscsub'), 'textContent', `PLL${d.pll} → Fcy ${(d.fcy / 1e6).toFixed(2).replace(/\.?0+$/, '')} MIPS`);
   }
 
   const rs = $('rs232info');
@@ -3308,13 +3443,13 @@ function drawBoard() {
     else if (on2) { tx = 'F5'; rx = 'F4'; who = 'UART2 (nema ALTIO)'; }
 
     if (!tx) {
-      rs.innerHTML = 'UART iskljucen<br>(UARTEN = 0)';
+      setHTML(rs, 'UART iskljucen<br>(UARTEN = 0)');
     } else {
       const okT = App.board.swTx === tx, okR = App.board.swRx === rx;
       const bad = (!okT ? ' SW2→R' + tx : '') + (!okR ? ' SW1→R' + rx : '');
-      rs.innerHTML = `${Math.round(d.baudRate())} Bd · ${who}<br>TX R${tx} / RX R${rx}` +
+      setHTML(rs, `${Math.round(d.baudRate())} Bd · ${who}<br>TX R${tx} / RX R${rx}` +
         (bad ? `<br><span class="swbad">prekidaci ne odgovaraju:${bad}</span>`
-             : '<br><span class="swok">SW1 i SW2 su dobro podeseni</span>');
+             : '<br><span class="swok">SW1 i SW2 su dobro podeseni</span>'));
     }
   }
 
@@ -3327,7 +3462,7 @@ function drawBoard() {
       return pp && isRail(minus, 'GND') && d.isOutput(pp.port, pp.bit)
              && ((d.regs['LAT' + pp.port] >> pp.bit) & 1) === 1;
     });
-    bz.className = 'buzzer' + (act ? ' on' : '');
+    setIf(bz, 'className', 'buzzer' + (act ? ' on' : ''));
   }
 }
 
@@ -3813,11 +3948,11 @@ function applyParts(dev) {
             const ang = Math.max(-90, Math.min(90, (ms - 1.5) / 0.5 * 90));
             msg = `${ms.toFixed(2)} ms → ${ang.toFixed(0)}°  (${dev.pwm.freq.toFixed(0)} Hz)`;
             ok = true;
-            if (vis) { vis.className = 'partvis servo'; vis.innerHTML = `<i style="transform:rotate(${ang}deg)"></i>`; }
+            if (vis) { if (vis.className !== 'partvis servo') vis.className = 'partvis servo'; setHTML(vis, `<i style="transform:rotate(${ang}deg)"></i>`); }
           }
         }
       }
-      if (!ok && vis) { vis.className = 'partvis servo'; vis.innerHTML = '<i></i>'; }
+      if (!ok && vis) { if (vis.className !== 'partvis servo') vis.className = 'partvis servo'; setHTML(vis, '<i></i>'); }
     }
 
     else if (pt.type === 'pir' || pt.type === 'button') {
@@ -4139,7 +4274,10 @@ function initCanvas() {
     if (h && !ev.target.closest('input, select, button, [data-pad]')) toggleCollapse(h.parentElement);
   });
   // prvo slaganje tek kad se sve iscrta
-  requestAnimationFrame(() => requestAnimationFrame(resetLayout));
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    resetLayout();
+    if (typeof Persist !== 'undefined') Persist.afterFirstLayout();
+  }));
 }
 
 </script>
@@ -4346,6 +4484,10 @@ const App = {
     swRx:'F2', swTx:'F3',        // SW1 / SW2 uz MAX3232: koje linije idu na transiver
     pressed:   {},        // 'D0' -> true
     potPin:    [0, 1, 2], // koji AN pin vode tri potenciometra
+    // touch panel: SW11.5-SW11.8 ukljuceni, kalibracija iz vinski_podrum.c / dozator.c
+    touchOn:   true,
+    touchInvY: false,
+    touchCal:  { xmin: 161, xmax: 3688, ymin: 500, ymax: 3588 },
   },
   parts: [],            // vanjske komponente: {id, type, val, on}
   partId: 1,
@@ -4563,6 +4705,17 @@ function setStatus(cls, txt) {
   const b = $('status'); b.className = 'badge ' + cls; b.textContent = txt;
 }
 function setMsg(html) { $('msg').innerHTML = html; }
+/* Prikaz se osvjezava 20 puta u sekundi. Ako se svaki put iznova upisuje isti HTML,
+   pregledac stalno mijenja elemente ispod misa i kursor zna da zatreperi.
+   Zato upisujemo samo kad se sadrzaj promijeni. */
+/* upisi svojstvo (className, textContent, title) samo ako se razlikuje */
+function setIf(node, prop, val) { if (node && node[prop] !== val) node[prop] = val; }
+function setHTML(node, html) {
+  if (!node) return;
+  if (node._html === html && node.firstChild === node._first && node.childNodes.length === node._n) return;
+  node.innerHTML = html;
+  node._html = html; node._first = node.firstChild; node._n = node.childNodes.length;
+}
 function esc(s) { return String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
 
 /* ============================================================
@@ -4581,7 +4734,15 @@ function frame(now) {
     const budget = App.speed === 0
       ? 4_000_000
       : Math.round(App.sim.dev.fcy * dt * App.speed);
-    App.sim.step(Math.max(1, budget));
+    {
+      const t0 = performance.now();
+      const chunk = Math.max(1, Math.round(App.sim.dev.fcy * 0.002));
+      let left = Math.max(1, budget);
+      while (left > 0) {
+        left -= Math.max(1, App.sim.step(Math.min(left, chunk)));
+        if (App.sim.interp.halted || performance.now() - t0 > 33) break;
+      }
+    }
     if (App.sim.interp.halted) {
       App.running = false;
       setStatus('stop', 'zaustavljen');
@@ -4614,12 +4775,13 @@ function refreshAll() {
   scopeApply();
   drawScope();
   drawGlcd();
+  drawTouchInfo();
   drawLog();
   const ms = d.timeSec * 1000;
-  $('simtime').innerHTML = `<b>${ms < 1000 ? ms.toFixed(2) + ' ms' : (ms / 1000).toFixed(3) + ' s'}</b>`;
-  $('cycles').innerHTML = `<b>${d.cycles.toLocaleString('sr-RS')}</b>`;
+  setHTML($('simtime'), `<b>${ms < 1000 ? ms.toFixed(2) + ' ms' : (ms / 1000).toFixed(3) + ' s'}</b>`);
+  setHTML($('cycles'), `<b>${d.cycles.toLocaleString('sr-RS')}</b>`);
   const ratio = App.realElapsed > 0 ? (d.timeSec / App.realElapsed) : 0;
-  $('ratio').innerHTML = `<b>${ratio ? ratio.toFixed(2) + '×' : '–'}</b>`;
+  setHTML($('ratio'), `<b>${ratio ? ratio.toFixed(2) + '×' : '–'}</b>`);
 }
 
 /* ============================================================
@@ -4649,6 +4811,7 @@ function applyBoardToDevice() {
   }
   // pa vanjske komponente spojene zicama — one imaju prednost na svom pinu
   partsDrive(d);
+  syncTouch();
 }
 
 
@@ -4680,9 +4843,11 @@ function drawAnalog() {
     const digital = !d.isAnalog('B', an);
     const raw = Math.round((v / 5) * 4095);
     const cell = $('anv-' + an);
-    if (cell) cell.textContent = digital ? 'digitalni' : `${v.toFixed(2)} V · ${raw}`;
+    const tv = (!digital && (an === 8 || an === 9)) ? d.touchVolt(an) : null;
+    if (cell) setIf(cell, 'textContent', digital ? 'digitalni'
+      : (tv !== null ? `touch ${tv.toFixed(2)} V · ${Math.round(tv / 5 * 4095)}` : `${v.toFixed(2)} V · ${raw}`));
     const row = $('anrow-' + an);
-    if (row) row.className = 'anrow' + (digital ? ' digital' : '');
+    if (row) setIf(row, 'className', 'anrow' + (digital ? ' digital' : ''));
   }
 }
 
@@ -4775,7 +4940,7 @@ function drawRegisters() {
   }
   html += '</tbody></table>';
   if (!shown) html = '<div class="note">Nema registra koji odgovara pretrazi.</div>';
-  host.innerHTML = html;
+  setHTML(host, html);
 }
 
 /* ---------- prekidi: dozvola, fleg i broj izvrsavanja rutine ---------- */
@@ -4801,10 +4966,10 @@ function drawIrq() {
       <td>${hasIsr ? '' : '<span style="color:#d29922">nema rutine</span>'}</td>
     </tr>`);
   }
-  host.innerHTML = rows.length
+  setHTML(host, rows.length
     ? `<table class="regs"><thead><tr><th>Izvor</th><th>Fleg</th><th>IF</th><th>IE</th>
        <th style="text-align:right">prekida</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table>`
-    : '<div class="note">Nijedan prekid nije uključen.</div>';
+    : '<div class="note">Nijedan prekid nije uključen.</div>');
 }
 
 /* ============================================================
@@ -4830,10 +4995,10 @@ function drawVars() {
     }
   }
   rows.sort((a, b) => a[0].localeCompare(b[0]));
-  $('vars').innerHTML = rows.length
+  setHTML($('vars'), rows.length
     ? '<div class="kv">' + rows.map(([k, v, m]) =>
         `<div class="k"><i class="pulse${m ? ' on' : ''}"></i>${esc(k)}</div><div>${esc(v)}</div>`).join('') + '</div>'
-    : '<div class="note">Nema globalnih promjenljivih.</div>';
+    : '<div class="note">Nema globalnih promjenljivih.</div>');
 }
 
 /* ============================================================
@@ -4848,10 +5013,10 @@ function drawPwm() {
   let txt;
   if (ocm !== 6 && ocm !== 7) txt = `OC1 iskljucen (OCM = ${ocm})`;
   else txt = `duty = ${duty.toFixed(1)} %  ·  f = ${freq >= 1000 ? (freq / 1000).toFixed(2) + ' kHz' : freq.toFixed(1) + ' Hz'}`;
-  $('pwmtxt').textContent = txt;
+  setIf($('pwmtxt'), 'textContent', txt);
   // servo
   const pulse = (ocm === 6 || ocm === 7) && freq > 0 ? (duty / 100) / freq * 1000 : 0;
-  $('servo').textContent = pulse ? `sirina impulsa ≈ ${pulse.toFixed(2)} ms` : '';
+  setIf($('servo'), 'textContent', pulse ? `sirina impulsa ≈ ${pulse.toFixed(2)} ms` : '');
 }
 
 /* ============================================================
@@ -4886,6 +5051,12 @@ function drawGlcd() {
     }
   }
   glcdCtx.putImageData(glcdImg, 0, 0);
+  // oznaka mjesta dodira (samo prikaz, ne ulazi u RAM ekrana)
+  if (Touch.down && App.board.touchOn) {
+    glcdCtx.fillStyle = 'rgba(200,40,40,.85)';
+    glcdCtx.fillRect(Touch.px - 2, Touch.py, 5, 1);
+    glcdCtx.fillRect(Touch.px, Touch.py - 2, 1, 5);
+  }
 }
 
 
@@ -4904,7 +5075,7 @@ function scopeApply() {
     for (const k of other) { const pp = parsePin(k); if (pp) { pin = pp.port + pp.bit; break; } }
     d.scopeWatch(ch, pin);
     const lbl = $('scl-' + ch);
-    if (lbl) lbl.textContent = pin ? 'R' + pin : 'nije spojena';
+    setIf(lbl, 'textContent', pin ? 'R' + pin : 'nije spojena');
   }
 }
 
@@ -5024,9 +5195,9 @@ function drawScope() {
     ctx.fillText('CH' + (ch+1) + ' R' + key, GX + 4, yHi - 8);
 
     const m = scopeMeasure(ch, tFrom) || scopeMeasure(ch, 0);
-    if (info) info.innerHTML = m
+    setHTML(info, m
       ? `f = <b>${fmtFreq(m.f)}</b> · T = <b>${fmtTime(m.T)}</b> · FI = <b>${m.duty.toFixed(1)} %</b> · impuls = <b>${fmtTime(m.ton)}</b>`
-      : (d.pinLevel(key[0], +key.slice(1)) ? 'stalna logička 1' : 'stalna logička 0');
+      : (d.pinLevel(key[0], +key.slice(1)) ? 'stalna logička 1' : 'stalna logička 0'));
   }
 
   // ---- vremenska osa ispod mreze ----
@@ -5053,13 +5224,13 @@ function drawScope() {
       ctx.font = '9px ui-monospace,monospace';
     }
     const dt = Math.abs(ScopeMk.b - ScopeMk.a) * span;
-    if (mkv) mkv.innerHTML = dt > 0
+    setHTML(mkv, dt > 0
       ? `Δt = <b>${fmtTime(dt)}</b> · 1/Δt = <b>${fmtFreq(1 / dt)}</b>`
-      : '';
+      : '');
   } else if (mkv) mkv.textContent = '';
 
   const tl = $('scopetime');
-  if (tl) tl.textContent = `${fmtTime(tb)} / podjelak`;
+  setIf(tl, 'textContent', `${fmtTime(tb)} / podjelak`);
 }
 
 /* povlacenje markera misem po platnu osciloskopa */
@@ -5173,10 +5344,698 @@ function init() {
   for (const [k, ex] of Object.entries(EXAMPLES)) {
     const o = el('option', '', ex.title); o.value = k; sel.appendChild(o);
   }
-  sel.value = 'blink';
-  loadExample('blink');
+  initPersistUI();
+  initUpdates();
+  if (!Persist.restoreAtStart()) {
+    sel.value = 'blink';
+    loadExample('blink');
+  }
   requestAnimationFrame(frame);
 }
+/* ============================================================
+   Touch panel na GLCD-u: klik i povlacenje misem (ili prstom)
+   ============================================================ */
+const Touch = { down: false, px: 0, py: 0, active: null };
+
+/* prepisi stanje dodira i podesavanja ploce u model uredjaja */
+function syncTouch() {
+  const d = App.sim && App.sim.dev;
+  if (!d) return;
+  const t = d.touch || (d.touch = {});
+  t.enabled = !!App.board.touchOn;
+  t.down = Touch.down;
+  t.px = Touch.px;
+  t.py = Touch.py;
+  t.invY = !!App.board.touchInvY;
+  t.cal = App.board.touchCal;
+}
+
+/* tacka na ekranu -> piksel GLCD-a (0..127, 0..63), uzima u obzir zum platna i okvir */
+function glcdPoint(cv, ev) {
+  let p = ev;
+  if (ev.touches && ev.touches.length) p = ev.touches[0];
+  else if (ev.changedTouches && ev.changedTouches.length) p = ev.changedTouches[0];
+  const r = cv.getBoundingClientRect();
+  const ow = cv.offsetWidth || r.width || 1;
+  const sc = r.width / ow || 1;
+  const bw = (cv.offsetWidth - cv.clientWidth) / 2 || 0;
+  const bh = (cv.offsetHeight - cv.clientHeight) / 2 || 0;
+  const iw = (cv.clientWidth || r.width) * sc || 1;
+  const ih = (cv.clientHeight || r.height) * sc || 1;
+  const fx = (p.clientX - r.left - bw * sc) / iw;
+  const fy = (p.clientY - r.top - bh * sc) / ih;
+  return {
+    x: Math.max(0, Math.min(127, Math.floor(fx * 128))),
+    y: Math.max(0, Math.min(63, Math.floor(fy * 64))),
+  };
+}
+
+/* postavi dodir (koristi ga i mis i test) */
+function setTouch(px, py, down) {
+  Touch.down = !!down;
+  if (px !== null && px !== undefined) Touch.px = Math.max(0, Math.min(127, px | 0));
+  if (py !== null && py !== undefined) Touch.py = Math.max(0, Math.min(63, py | 0));
+  syncTouch();
+  if (App.sim && App.sim.dev) App.sim.dev.glcd.dirty = true;
+  drawGlcd();
+  drawTouchInfo();
+  drawAnalog();
+  markDirty();
+}
+
+let touchWinHooked = false;
+function buildTouchUI(blk, cv) {
+  cv.classList.toggle('touch', !!App.board.touchOn);
+  cv.title = App.board.touchOn
+    ? 'Touch panel: klikni ili drzi i povlaci misem po ekranu'
+    : 'Touch panel je iskljucen (SW11.5-8)';
+
+  const start = (ev) => {
+    if (!App.board.touchOn) return;
+    if (ev.type === 'mousedown' && ev.button !== 0) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    Touch.active = cv;
+    const p = glcdPoint(cv, ev);
+    setTouch(p.x, p.y, true);
+  };
+  cv.addEventListener('mousedown', start);
+  cv.addEventListener('touchstart', start, { passive: false });
+
+  if (!touchWinHooked) {
+    touchWinHooked = true;
+    const move = (ev) => {
+      if (!Touch.active) return;
+      if (ev.cancelable) ev.preventDefault();
+      const p = glcdPoint(Touch.active, ev);
+      if (p.x !== Touch.px || p.y !== Touch.py) setTouch(p.x, p.y, true);
+    };
+    const end = () => {
+      if (!Touch.active) return;
+      Touch.active = null;
+      setTouch(null, null, false);
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('touchmove', move, { passive: false });
+    window.addEventListener('mouseup', end);
+    window.addEventListener('touchend', end);
+    window.addEventListener('touchcancel', end);
+  }
+
+  blk.appendChild(silk('TOUCH PANEL · SW11.5–8 · BACKLIGHT'));
+
+  const row = el('div', 'tprow');
+  const sw = el('button', 'swb' + (App.board.touchOn ? ' on' : ''), App.board.touchOn ? 'SW11 ON' : 'SW11 OFF');
+  sw.id = 'touchsw';
+  sw.title = 'SW11.5–SW11.8 ukljucuju kontroler touch panela (DRIVEA/DRIVEB na RC13/RC14, citanje na RB8/RB9)';
+  sw.onclick = () => {
+    App.board.touchOn = !App.board.touchOn;
+    if (!App.board.touchOn) { Touch.down = false; Touch.active = null; }
+    buildBoard(); refreshAll();
+  };
+  row.appendChild(sw);
+
+  const inv = el('label', 'mk');
+  const cb = el('input'); cb.type = 'checkbox'; cb.id = 'touchinv'; cb.checked = !!App.board.touchInvY;
+  cb.onchange = () => { App.board.touchInvY = cb.checked; syncTouch(); refreshAll(); };
+  inv.appendChild(cb);
+  inv.appendChild(document.createTextNode('Y obrnut'));
+  inv.title = 'Obrni smjer Y ose panela (kao TOUCH_OBRNI_Y u kodu)';
+  row.appendChild(inv);
+  blk.appendChild(row);
+
+  const cal = el('details', 'tpcal');
+  cal.appendChild(el('summary', '', 'kalibracija panela (sirove AD vrijednosti)'));
+  for (const [k, lbl] of [['xmin', 'X lijevo'], ['xmax', 'X desno'], ['ymin', 'Y gore'], ['ymax', 'Y dolje']]) {
+    const l = el('label', '', lbl);
+    const inp = el('input'); inp.type = 'number'; inp.min = 0; inp.max = 4095; inp.id = 'tpcal-' + k;
+    inp.value = App.board.touchCal[k];
+    inp.onchange = () => {
+      const v = Math.max(0, Math.min(4095, Math.round(+inp.value || 0)));
+      App.board.touchCal[k] = v; inp.value = v;
+      syncTouch(); refreshAll();
+    };
+    l.appendChild(inp);
+    cal.appendChild(l);
+  }
+  blk.appendChild(cal);
+
+  const info = el('div', 'tpinfo'); info.id = 'touchinfo';
+  blk.appendChild(info);
+}
+
+function drawTouchInfo() {
+  const host = $('touchinfo');
+  if (!host) return;
+  const d = App.sim.dev;
+  if (!App.board.touchOn) {
+    setHTML(host, 'SW11.5–8 iskljuceni: panel ne vodi RB8 i RB9');
+    return;
+  }
+  syncTouch();
+  const { a, b } = d.touchDrive();
+  const lv = v => (v === null ? 'ulaz' : v);
+  let mode;
+  if (a === null || b === null) mode = 'RC13/RC14 nisu izlazi, panel se ne mjeri';
+  else if (a === 1 && b === 0) mode = 'mjeri se X na AN8';
+  else if (a === 0 && b === 1) mode = 'mjeri se Y na AN9';
+  else if (a === 0 && b === 0) mode = 'provjera dodira (AN9)';
+  else mode = 'oba drajvera na 1';
+  const lines = [];
+  lines.push(Touch.down
+    ? `dodir <b>x=${Touch.px} y=${Touch.py}</b> · AN8 X ≈ <b>${d.touchRaw('x')}</b> · AN9 Y ≈ <b>${d.touchRaw('y')}</b>`
+    : 'nema dodira · klikni i drzi ili povuci misem po ekranu');
+  lines.push(`DRIVEA RC13=${lv(a)} · DRIVEB RC14=${lv(b)} → ${mode}`);
+
+  const warn = [];
+  if (d.getBit('ADCON1', 'ADON')) {
+    for (const an of [8, 9]) if (!d.isAnalog('B', an)) warn.push(`RB${an} je digitalni (PCFG${an}=1), AD ne vidi panel`);
+  }
+  if (d.getBit('U1MODE', 'UARTEN') && d.getBit('U1MODE', 'ALTIO')) warn.push('UART1 sa ALTIO=1 koristi RC13/RC14 i sudara se sa panelom');
+  for (const an of [8, 9]) {
+    const st = App.board.pull.B && App.board.pull.B[an];
+    if (st && st !== 'mid') warn.push(`DIP za RB${an} je na pull-${st}; na ploci bi to kvarilo mjerenje (srednji polozaj)`);
+  }
+  for (let i = 0; i < 2; i++) {
+    const an = App.board.potPin[i];
+    if (an === 8 || an === 9) warn.push(`P${i + 1} je na AN${an}; dok je SW11 ukljucen, ovdje panel ima prednost`);
+  }
+  if (warn.length) lines.push('<span class="swbad">' + warn.map(esc).join('<br>') + '</span>');
+  setHTML(host, lines.join('<br>'));
+}
+
+/* ============================================================
+   Cuvanje stanja: automatski u pregledac (localStorage),
+   plus izvoz i uvoz JSON fajla
+   ============================================================ */
+const BOARD_DEFAULT = JSON.parse(JSON.stringify(App.board));
+
+const Persist = {
+  KEY: 'easypic-v7-dspic30f4013-sim.stanje',
+  APP: 'easypic-v7-dspic30f4013-sim',
+  VERSION: 1,           // povecati kad se format promijeni, i dodati prevodjenje u migrate()
+  disabled: false,      // poslije "Pocetno stanje" vise ne snimamo
+  ready: false,         // snimanje krece tek kad je pocetni raspored gotov
+  layoutReady: false,
+  pending: null,        // raspored koji ceka da prozori dobiju mjere
+  last: '',
+  timer: null,
+  warned: false,
+
+  /* ---------- prikupljanje stanja ---------- */
+  collect() {
+    saveEditor();
+    const wins = {};
+    for (const c of document.querySelectorAll('#canvas .card[data-win]')) {
+      wins[c.dataset.win] = {
+        x: parseInt(c.style.left, 10) || c.offsetLeft || 0,
+        y: parseInt(c.style.top, 10) || c.offsetTop || 0,
+        w: parseInt(c.style.width, 10) || c.offsetWidth || 0,
+        z: +c.style.zIndex || 0,
+        collapsed: c.classList.contains('collapsed'),
+      };
+    }
+    const board = JSON.parse(JSON.stringify(App.board));
+    delete board.pressed;                       // pritisnut taster se ne pamti
+    const main = document.querySelector('main');
+    return {
+      app: this.APP,
+      version: this.VERSION,
+      view: { x: View.x, y: View.y, z: View.z },
+      layoutCustom: !!layoutCustom,
+      codeHidden: !!(main && main.classList.contains('nocode')),
+      windows: wins,
+      board,
+      anVolt: App.sim.dev.anVolt.slice(),
+      parts: App.parts.map(p => ({ id: p.id, type: p.type, val: p.val, x: p.x, y: p.y })),
+      wires: App.wires.map(w => ({ id: w.id, a: w.a, b: w.b })),
+      files: App.files.map(f => ({ name: f.name, code: f.code })),
+      active: App.active,
+      example: $('examples').value,
+      speed: $('speed').value,
+      scope: { tb: $('scopetb').value, mk: ScopeMk.on, a: ScopeMk.a, b: ScopeMk.b },
+      term: { cr: $('termcr').checked, mode: $('termmode').value },
+    };
+  },
+
+  flag(txt) { const f = $('saveflag'); if (f) f.textContent = txt; },
+
+  save(force) {
+    if (this.disabled || !this.ready) return false;
+    let st;
+    try { st = this.collect(); } catch (e) { console.warn('collect', e); return false; }
+    const body = JSON.stringify(st);
+    if (!force && body === this.last) return true;
+    st.savedAt = new Date().toISOString();
+    try {
+      localStorage.setItem(this.KEY, JSON.stringify(st));
+      this.last = body;
+      const t = new Date();
+      this.flag('sacuvano ' + String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0'));
+      return true;
+    } catch (e) {
+      this.flag('nije sacuvano');
+      if (!this.warned) {
+        this.warned = true;
+        App.sim.dev.log.push({ t: App.sim.dev.timeSec, type: 'warn',
+          msg: 'Pregledac ne dozvoljava cuvanje stanja (localStorage). Koristi Izvoz u JSON fajl.' });
+      }
+      return false;
+    }
+  },
+
+  read() {
+    try {
+      const txt = localStorage.getItem(this.KEY);
+      return txt ? JSON.parse(txt) : null;
+    } catch (e) { return null; }
+  },
+
+  /* provjera i prevodjenje starijih verzija formata */
+  migrate(st) {
+    if (!st || typeof st !== 'object' || Array.isArray(st)) throw new Error('fajl nije stanje simulatora');
+    if (st.app !== this.APP) throw new Error('fajl nije stanje ovog simulatora');
+    const v = +st.version;
+    if (!Number.isFinite(v) || v < 1) throw new Error('nepoznata verzija formata');
+    // v1 je prva verzija; kasnije verzije ovdje dobijaju prevod iz starijih
+    return st;
+  },
+
+  /* ---------- vracanje stanja ---------- */
+  apply(stIn, source) {
+    const st = this.migrate(stIn);
+    const isObj = o => o && typeof o === 'object' && !Array.isArray(o);
+    const num = (v, lo, hi, d) => (Number.isFinite(+v) && v !== null && v !== '' ? Math.max(lo, Math.min(hi, +v)) : d);
+
+    // ploca: pocni od podrazumijevane, preko nje sacuvano (nepoznata i pogresna polja se preskacu)
+    const merge = (def, sav) => {
+      const out = JSON.parse(JSON.stringify(def));
+      if (!isObj(sav)) return out;
+      for (const k of Object.keys(sav)) {
+        const s = sav[k], dv = out[k];
+        if (isObj(dv)) { if (isObj(s)) out[k] = merge(dv, s); }
+        else if (Array.isArray(dv)) { if (Array.isArray(s)) out[k] = s.slice(); }
+        else if (dv === undefined) { if (isObj(s) || typeof s !== 'object') out[k] = s; }
+        else if (s === null || typeof s !== 'object') out[k] = s;
+      }
+      return out;
+    };
+    const board = merge(BOARD_DEFAULT, st.board);
+    board.pressed = {};
+    board.potPin = [0, 1, 2].map(i => {
+      const v = Array.isArray(board.potPin) ? board.potPin[i] : undefined;
+      return Number.isInteger(v) && v >= 0 && v <= 12 ? v : BOARD_DEFAULT.potPin[i];
+    });
+    for (const k of ['xmin', 'xmax', 'ymin', 'ymax']) board.touchCal[k] = num(board.touchCal[k], 0, 4095, BOARD_DEFAULT.touchCal[k]);
+    board.touchOn = !!board.touchOn;
+    board.touchInvY = !!board.touchInvY;
+    for (const p of Object.keys(board.pull)) {
+      if (!isObj(board.pull[p])) { delete board.pull[p]; continue; }
+      for (const b of Object.keys(board.pull[p])) if (!PULL_ORDER.includes(board.pull[p][b])) delete board.pull[p][b];
+    }
+    App.board = board;
+    initPullSwitches();
+
+    // fajlovi u editoru
+    if (Array.isArray(st.files)) {
+      const files = st.files.filter(f => isObj(f) && typeof f.name === 'string' && typeof f.code === 'string')
+                            .map(f => ({ name: f.name, code: f.code }));
+      if (files.length) {
+        App.files = files;
+        App.active = Math.max(0, Math.min(files.length - 1, Number.isInteger(st.active) ? st.active : 0));
+      }
+    }
+    if (!App.files.length) {                    // snimak bez koda: uzmi prvi primjer
+      const k = EXAMPLES.blink ? 'blink' : Object.keys(EXAMPLES)[0];
+      App.files = EXAMPLES[k].files.map(f => ({ name: f.name, code: f.code }));
+      App.active = 0;
+      if (typeof st.example !== 'string') st.example = k;
+    }
+    renderTabs(); loadEditor();
+    $('examples').value = (typeof st.example === 'string' && EXAMPLES[st.example]) ? st.example : '';
+
+    const setSel = (id, v) => {
+      const s = $(id);
+      if (s && typeof v === 'string' && [...s.options].some(o => o.value === v)) s.value = v;
+    };
+    setSel('speed', st.speed); App.speed = +$('speed').value;
+    if (isObj(st.scope)) {
+      setSel('scopetb', st.scope.tb);
+      ScopeMk.on = !!st.scope.mk;
+      ScopeMk.a = num(st.scope.a, 0, 1, ScopeMk.a);
+      ScopeMk.b = num(st.scope.b, 0, 1, ScopeMk.b);
+      $('scopemk').checked = ScopeMk.on;
+      $('scope').style.cursor = ScopeMk.on ? 'ew-resize' : 'default';
+    }
+    if (isObj(st.term)) { $('termcr').checked = st.term.cr !== false; setSel('termmode', st.term.mode); }
+
+    // komponente i zice
+    const seen = new Set();
+    App.parts = (Array.isArray(st.parts) ? st.parts : [])
+      .filter(p => isObj(p) && PARTS[p.type] && Number.isInteger(p.id) && p.id > 0 && !seen.has(p.id) && seen.add(p.id))
+      .map(p => ({ id: p.id, type: p.type, val: num(p.val, 0, 5, 0), on: false,
+                   x: Number.isFinite(p.x) ? p.x : undefined, y: Number.isFinite(p.y) ? p.y : undefined }));
+    App.partId = App.parts.reduce((m, p) => Math.max(m, p.id), 0) + 1;
+    const partOk = key => { const m = /^part:(\d+):/.exec(key); return !m || seen.has(+m[1]); };
+    let wid = 1;
+    App.wires = (Array.isArray(st.wires) ? st.wires : [])
+      .filter(w => isObj(w) && typeof w.a === 'string' && typeof w.b === 'string' && w.a !== w.b && partOk(w.a) && partOk(w.b))
+      .map(w => ({ id: wid++, a: w.a, b: w.b }));
+    App.wireId = wid;
+
+    const main = document.querySelector('main');
+    if (main) {
+      main.classList.toggle('nocode', !!st.codeHidden);
+      $('btnCode').textContent = st.codeHidden ? 'Prikaži kod' : 'Sakrij kod';
+    }
+
+    Touch.down = false; Touch.active = null;
+    buildBoard();
+    buildParts();
+    compileAndLoad(false);
+
+    // naponi na analognim ulazima (potenciometri i klizaci)
+    if (Array.isArray(st.anVolt)) {
+      st.anVolt.slice(0, 13).forEach((v, i) => {
+        const vv = num(v, 0, 5, 0);
+        App.sim.dev.anVolt[i] = vv;
+        const r = $('anr-' + i); if (r) r.value = Math.round(vv * 100);
+      });
+    }
+    const when = typeof st.savedAt === 'string' ? new Date(st.savedAt) : null;
+    const whenTxt = when && !isNaN(when) ? ' od ' + when.toLocaleString('sr-RS') : '';
+    setMsg($('msg').innerHTML + `<br><span class="o">Vraceno sacuvano stanje${whenTxt} (${source}).</span>`
+      + (+st.version > this.VERSION ? '<br><span class="w">Stanje je iz novije verzije simulatora, dio podesavanja mozda nije vracen.</span>' : ''));
+    refreshAll();
+    drawWires();
+
+    this.pending = st;
+    if (this.layoutReady) this.applyLayout();
+    return true;
+  },
+
+  /* polozaji prozora, zum i komponente — tek kad prozori imaju mjere */
+  applyLayout() {
+    const st = this.pending;
+    this.pending = null;
+    if (!st) return;
+    const fin = Number.isFinite;
+    const wins = (st.windows && typeof st.windows === 'object') ? st.windows : {};
+    layoutCustom = !!st.layoutCustom;
+    for (const c of document.querySelectorAll('#canvas .card[data-win]')) {
+      const w = wins[c.dataset.win];
+      if (!w || typeof w !== 'object') continue;
+      if (layoutCustom && fin(w.x) && fin(w.y)) {
+        c.style.left = Math.round(w.x) + 'px';
+        c.style.top = Math.round(w.y) + 'px';
+        if (fin(w.w) && w.w >= 200) c.style.width = Math.round(w.w) + 'px';
+      }
+      c.style.zIndex = fin(w.z) && w.z > 0 ? String(w.z) : '';
+      if (!!w.collapsed !== c.classList.contains('collapsed')) toggleCollapse(c);
+    }
+    if (!layoutCustom) layoutWindows();
+
+    // pocetno slaganje pomjera komponente, pa im vrati sacuvane polozaje
+    if (Array.isArray(st.parts)) {
+      for (const sp of st.parts) {
+        const pt = App.parts.find(p => sp && p.id === sp.id);
+        if (pt && fin(sp.x) && fin(sp.y)) { pt.x = sp.x; pt.y = sp.y; }
+      }
+      buildParts();
+    }
+
+    const v = st.view;
+    if (v && fin(v.x) && fin(v.y) && fin(v.z)) {
+      View.z = Math.max(View.min, Math.min(View.max, v.z));
+      View.x = v.x; View.y = v.y;
+      applyView();
+    }
+    resizeCanvas();
+    drawWires();
+    requestAnimationFrame(() => drawWires());
+  },
+
+  /* pri otvaranju stranice */
+  restoreAtStart() {
+    const st = this.read();
+    if (!st) return false;
+    try {
+      return this.apply(st, 'iz pregledaca');
+    } catch (e) {
+      console.warn('Sacuvano stanje nije vraceno:', e);
+      try { localStorage.setItem(this.KEY + '.neispravno', JSON.stringify(st)); } catch (e2) { /* nista */ }
+      this.pending = null;
+      setTimeout(() => setMsg($('msg').innerHTML + `<br><span class="w">Sacuvano stanje nije moglo da se vrati (${esc(e.message)}), krece se od pocetka.</span>`), 0);
+      return false;
+    }
+  },
+
+  afterFirstLayout() {
+    this.layoutReady = true;
+    if (this.pending) this.applyLayout();
+    this.ready = true;
+    this.save(false);
+    if (!this.timer) this.timer = setInterval(() => this.save(false), 1500);
+  },
+
+  /* ---------- izvoz i uvoz ---------- */
+  exportFile() {
+    const st = this.collect();
+    st.savedAt = new Date().toISOString();
+    const blob = new Blob([JSON.stringify(st, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    const d = new Date();
+    const stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
+      + '_' + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0');
+    a.download = `easypic-simulator-stanje-${stamp}.json`;
+    a.href = URL.createObjectURL(blob);
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  },
+
+  importText(txt, name) {
+    let st;
+    try { st = JSON.parse(txt); }
+    catch (e) { setMsg(`<span class="e">Fajl ${esc(name || '')} nije ispravan JSON.</span>`); return false; }
+    try {
+      this.migrate(st);
+    } catch (e) {
+      setMsg(`<span class="e">Uvoz nije uspio: ${esc(e.message)}.</span>`);
+      return false;
+    }
+    App.running = false;
+    this.apply(st, 'iz fajla ' + (name || ''));
+    this.save(true);
+    return true;
+  },
+
+  fresh() {
+    if (!confirm('Obrisati sacuvano stanje (prozore, komponente, zice, prekidace i kod) i vratiti simulator na pocetak?')) return;
+    this.disabled = true;
+    if (this.timer) { clearInterval(this.timer); this.timer = null; }
+    try { localStorage.removeItem(this.KEY); } catch (e) { /* nista */ }
+    location.reload();
+  },
+};
+
+function initPersistUI() {
+  $('btnExport').onclick = () => Persist.exportFile();
+  $('btnImport').onclick = () => { const f = $('importFile'); f.value = ''; f.click(); };
+  $('importFile').onchange = () => {
+    const f = $('importFile').files && $('importFile').files[0];
+    if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => Persist.importText(String(rd.result || ''), f.name);
+    rd.readAsText(f);
+  };
+  $('btnFresh').onclick = () => Persist.fresh();
+  const flush = () => Persist.save(false);
+  window.addEventListener('beforeunload', flush);
+  window.addEventListener('pagehide', flush);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+}
+
+/* ============================================================
+   Novosti: changelog i datum zadnje izmjene sa GitHub-a
+   Pregledac sam pita GitHub (api.github.com i raw.githubusercontent.com).
+   Odgovor se pamti u localStorage, pa se GitHub ne pita cesce od jednom
+   u 6 sati, osim kad se klikne "Provjeri sada" (GitHub bez prijave
+   dozvoljava 60 zahtjeva na sat po IP adresi).
+   Kad izdas novu verziju: promijeni SIM_VERSION ispod i dodaj isti
+   naslov "## 2026.12.17" (novi datum) na vrh CHANGELOG.md u repou.
+   ============================================================ */
+const SIM_VERSION = '2026.12.17';
+const SIM_REPO = 'lobenski/dspic30f4013-simulator';
+const SIM_PAGES = 'https://lobenski.github.io/dspic30f4013-simulator/';
+
+const Updates = {
+  KEY: 'easypic-v7-dspic30f4013-sim.novosti',
+  MAX_AGE: 6 * 3600 * 1000,
+  busy: false,
+  lastErr: '',
+
+  readCache() {
+    try { const c = JSON.parse(localStorage.getItem(this.KEY) || 'null'); return (c && typeof c === 'object') ? c : null; }
+    catch (e) { return null; }
+  },
+  writeCache(c) { try { localStorage.setItem(this.KEY, JSON.stringify(c)); } catch (e) {} },
+
+  /* poredi verzije oblika 2026.12.17 ili 1.4.2 */
+  cmp(a, b) {
+    const pa = String(a).split('.').map(x => parseInt(x, 10) || 0);
+    const pb = String(b).split('.').map(x => parseInt(x, 10) || 0);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const d = (pa[i] || 0) - (pb[i] || 0);
+      if (d) return d > 0 ? 1 : -1;
+    }
+    return 0;
+  },
+  /* prvi naslov "## 2026.12.17" (ili "## [1.2.0]", "## v1.2") u changelogu */
+  topVersion(md) {
+    const m = /^#{1,3}\s*\[?v?(\d+(?:\.\d+)+)\]?/m.exec(md || '');
+    return m ? m[1] : null;
+  },
+
+  async fetchWithTimeout(url, ms, opts) {
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    const t = ctl ? setTimeout(() => ctl.abort(), ms) : null;
+    try { return await fetch(url, Object.assign({ cache: 'no-store', signal: ctl ? ctl.signal : undefined }, opts || {})); }
+    finally { if (t) clearTimeout(t); }
+  },
+  why(e, res) {
+    if (res && (res.status === 403 || res.status === 429)) return 'GitHub je privremeno odbio zahtjev (ograničenje broja zahtjeva), probaj kasnije';
+    if (res && res.status === 404) return 'nije pronađeno na GitHub-u';
+    if (res) return 'GitHub je vratio grešku ' + res.status;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'nema interneta';
+    return 'nema veze sa GitHub-om';
+  },
+
+  async check(force) {
+    if (this.busy) return;
+    const old = this.readCache();
+    if (!force && old && Date.now() - (old.checkedAt || 0) < this.MAX_AGE) { this.render(); return; }
+    if (typeof fetch !== 'function') { this.lastErr = 'pregledač ne podržava fetch'; this.render(); return; }
+    this.busy = true;
+    this.render();
+    const c = Object.assign({}, old || {});
+    const errs = [];
+
+    // 1) zadnja izmjena u repou
+    let res = null;
+    try {
+      res = await this.fetchWithTimeout(`https://api.github.com/repos/${SIM_REPO}/commits?per_page=1`, 10000,
+        { headers: { Accept: 'application/vnd.github+json' } });
+      if (!res.ok) throw new Error('http');
+      const js = await res.json();
+      const cm = Array.isArray(js) && js[0] && js[0].commit;
+      const date = cm && ((cm.committer && cm.committer.date) || (cm.author && cm.author.date));
+      if (date && !isNaN(Date.parse(date))) {
+        c.commitDate = date;
+        c.commitMsg = String((cm.message || '').split('\n')[0]).slice(0, 140);
+      }
+    } catch (e) { errs.push('datum: ' + this.why(e, res && !res.ok ? res : null)); }
+
+    // 2) CHANGELOG.md sa glavne grane
+    res = null;
+    try {
+      res = await this.fetchWithTimeout(`https://raw.githubusercontent.com/${SIM_REPO}/HEAD/CHANGELOG.md`, 10000);
+      if (res.status === 404) { c.changelog = ''; c.noChangelog = true; }
+      else if (!res.ok) throw new Error('http');
+      else { c.changelog = (await res.text()).slice(0, 60000); c.noChangelog = false; }
+    } catch (e) { errs.push('changelog: ' + this.why(e, res && !res.ok ? res : null)); }
+
+    if (errs.length < 2) c.checkedAt = Date.now();
+    this.writeCache(c);
+    this.busy = false;
+    this.lastErr = errs.join(' · ');
+    this.render();
+  },
+
+  /* jednostavan i bezbjedan prikaz markdown-a: naslovi, liste, **bold**, `kod` (bez linkova i HTML-a) */
+  md(text) {
+    const inl = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
+    const out = [];
+    let list = false, n = 0;
+    for (const raw of String(text).split(/\r?\n/)) {
+      if (++n > 400) { out.push('<p class="updim">…</p>'); break; }
+      const line = raw.trimEnd();
+      const li = /^\s*[-*+]\s+(.*)$/.exec(line);
+      if (li) { if (!list) { out.push('<ul>'); list = true; } out.push('<li>' + inl(li[1]) + '</li>'); continue; }
+      if (list) { out.push('</ul>'); list = false; }
+      const h = /^(#{1,6})\s+(.*)$/.exec(line);
+      if (h) { out.push(`<div class="uph${Math.min(h[1].length, 3)}">${inl(h[2])}</div>`); continue; }
+      if (line.trim()) out.push('<p>' + inl(line) + '</p>');
+    }
+    if (list) out.push('</ul>');
+    return out.join('');
+  },
+  fmtDate(iso) {
+    const d = new Date(iso);
+    if (isNaN(d)) return '?';
+    const p = x => String(x).padStart(2, '0');
+    return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}. u ${p(d.getHours())}:${p(d.getMinutes())}`;
+  },
+  ago(ms) {
+    const m = Math.round(ms / 60000);
+    if (m < 1) return 'upravo';
+    if (m < 60) return `prije ${m} min`;
+    const h = Math.round(m / 60);
+    if (h < 48) return `prije ${h} h`;
+    return `prije ${Math.round(h / 24)} dana`;
+  },
+
+  render() {
+    const err = this.lastErr;
+    const c = this.readCache() || {};
+    const latest = c.changelog ? this.topVersion(c.changelog) : null;
+    const newer = latest && this.cmp(latest, SIM_VERSION) > 0;
+    const dot = $('updot');
+    if (dot) dot.hidden = !newer;
+    const btn = $('btnUpdates');
+    if (btn) btn.title = newer ? `Na GitHub-u je novija verzija (${latest})` : 'novosti i izmjene sa GitHub-a';
+    const host = $('updbody');
+    if (!host) return;
+    const rows = [];
+    rows.push(`<div><span class="updim">ova verzija:</span> <b>${esc(SIM_VERSION)}</b></div>`);
+    rows.push(`<div><span class="updim">zadnja izmjena na GitHub-u:</span> <b>${c.commitDate ? esc(this.fmtDate(c.commitDate)) : '–'}</b>` +
+      (c.commitMsg ? ` <span class="updim">(${esc(c.commitMsg)})</span>` : '') + '</div>');
+    if (newer) rows.push(`<div class="upnew">Ima nova verzija: <b>${esc(latest)}</b>. Otvori je na <a href="${SIM_PAGES}" target="_blank" rel="noopener">GitHub Pages</a>.</div>`);
+    else if (latest) rows.push(`<div class="upok">Imaš najnoviju verziju iz changeloga.</div>`);
+    if (this.busy) rows.push('<div class="updim">provjeravam GitHub…</div>');
+    else if (c.checkedAt) rows.push(`<div class="updim">provjereno ${esc(this.ago(Date.now() - c.checkedAt))}</div>`);
+    if (err) rows.push(`<div class="upwarn">${esc(err)}${(c.commitDate || c.changelog) ? '; prikazujem zadnje sačuvano' : ''}</div>`);
+    let log;
+    if (c.changelog) log = this.md(c.changelog);
+    else if (c.noChangelog) log = '<p class="updim">U repou još nema CHANGELOG.md.</p>';
+    else log = '<p class="updim">Changelog još nije učitan.</p>';
+    host.innerHTML = rows.join('') + '<div class="uplog">' + log + '</div>';
+  },
+
+  open() {
+    const p = $('updpanel');
+    if (!p) return;
+    p.hidden = false;
+    this.render();
+    this.check(false);
+  },
+  close() { const p = $('updpanel'); if (p) p.hidden = true; },
+};
+
+function initUpdates() {
+  const btn = $('btnUpdates');
+  if (!btn) return;
+  btn.onclick = () => ($('updpanel').hidden ? Updates.open() : Updates.close());
+  $('updclose').onclick = () => Updates.close();
+  $('updcheck').onclick = () => Updates.check(true);
+  $('updrepo').href = 'https://github.com/' + SIM_REPO;
+  $('updrepo').textContent = SIM_REPO;
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') Updates.close(); });
+  Updates.render();
+  // tiha provjera pri otvaranju stranice (najvise jednom u 6 sati), da se upali tackica za novu verziju
+  setTimeout(() => Updates.check(false), 1500);
+}
+
 document.addEventListener('DOMContentLoaded', init);
 
 </script>
